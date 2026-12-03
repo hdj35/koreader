@@ -18,14 +18,17 @@ local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
 local ReadCollection = require("readcollection")
+local RightContainer = require("ui/widget/container/rightcontainer")
 local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
 local UnderlineContainer = require("ui/widget/container/underlinecontainer")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local T = require("ffi/util").template
+local datetime = require("datetime")
 local logger = require("logger")
 local _ = require("gettext")
 local Screen = Device.screen
@@ -49,7 +52,7 @@ local collection_mark
 local progress_widget
 
 local function getBookshelfHeaderHeight()
-    return Screen:scaleBySize(4 + 18 + 39 + 61 + 74)
+    return Screen:scaleBySize(26 + 39 + 61 + 74)
 end
 
 -- We may find a better algorithm, or just a set of
@@ -950,7 +953,6 @@ function MosaicMenu:_updateItemsBuildUI()
     if self.kindle_bookshelf then
         local bookshelf_header = self.bookshelf_header
         if not bookshelf_header then
-            local chevron_height = Screen:scaleBySize(18)
             local search_height = Screen:scaleBySize(61)
             local search_width = self.inner_dimen.w - 2 * Screen:scaleBySize(28)
             local border_size = Size.border.window -- Match toast frame border thickness.
@@ -1070,25 +1072,92 @@ function MosaicMenu:_updateItemsBuildUI()
                     HorizontalSpan:new{ width = search_clear_trailing_inset },
                 },
             }
-            bookshelf_header = VerticalGroup:new{
-                align = "center",
-                VerticalSpan:new{ width = Screen:scaleBySize(4) },
-                CenterContainer:new{
-                    dimen = Geom:new{ w = self.inner_dimen.w, h = chevron_height },
-                    Button:new{
-                        icon = "chevron.up",
-                        icon_rotation_angle = 180,
-                        icon_width = Screen:scaleBySize(90),
-                        icon_height = chevron_height,
-                        bordersize = 0,
-                        margin = 0,
-                        padding = 0,
-                        callback = function()
-                            self._manager:showCollDialog()
-                        end,
-                        show_parent = self.show_parent,
+            local status_height = Screen:scaleBySize(26)
+            local status_inset = Screen:scaleBySize(18)
+            local status_content_dimen = Geom:new{
+                w = self.inner_dimen.w - 2 * status_inset,
+                h = status_height,
+            }
+            local status_face = Font:getFace("smallinfofont", 16)
+            local status_time = TextWidget:new{
+                text = "",
+                face = status_face,
+            }
+            local status_wifi = TextWidget:new{
+                text = "",
+                face = status_face,
+            }
+            local status_battery = TextWidget:new{
+                text = "",
+                face = status_face,
+            }
+            local status_right = HorizontalGroup:new{
+                status_wifi,
+                HorizontalSpan:new{ width = Screen:scaleBySize(8) },
+                status_battery,
+            }
+            local status_bar = HorizontalGroup:new{
+                HorizontalSpan:new{ width = status_inset },
+                OverlapGroup:new{
+                    dimen = status_content_dimen,
+                    LeftContainer:new{
+                        dimen = status_content_dimen:copy(),
+                        status_time,
+                    },
+                    CenterContainer:new{
+                        dimen = status_content_dimen:copy(),
+                        Button:new{
+                            icon = "chevron.up",
+                            icon_rotation_angle = 180,
+                            icon_width = Screen:scaleBySize(90),
+                            icon_height = Screen:scaleBySize(18),
+                            bordersize = 0,
+                            margin = 0,
+                            padding = 0,
+                            callback = function()
+                                self._manager:showCollDialog()
+                            end,
+                            show_parent = self.show_parent,
+                        },
+                    },
+                    RightContainer:new{
+                        dimen = status_content_dimen:copy(),
+                        status_right,
                     },
                 },
+                HorizontalSpan:new{ width = status_inset },
+            }
+            local function updateStatusBar(refresh_screen)
+                status_time:setText(datetime.secondsToHour(
+                    os.time(), G_reader_settings:isTrue("twelve_hour_clock")))
+                local network_manager = require("ui/network/manager")
+                status_wifi:setText(network_manager:isWifiOn() and "" or "")
+
+                if Device:hasBattery() then
+                    local powerd = Device:getPowerDevice()
+                    local capacity = tonumber(powerd:getCapacity()) or 0
+                    local battery_symbol = powerd:getBatterySymbol(
+                        powerd:isCharged(), powerd:isCharging(), capacity)
+                    status_battery:setText(string.format("%d%% %s", capacity, battery_symbol))
+                else
+                    status_battery:setText("")
+                end
+
+                if refresh_screen then
+                    UIManager:setDirty(self, "ui")
+                end
+                if self._manager.booklist_menu == self and self._manager.kindle_bookshelf then
+                    self.bookshelf_status_action = function()
+                        self.bookshelf_status_action = nil
+                        updateStatusBar(true)
+                    end
+                    UIManager:scheduleIn(60, self.bookshelf_status_action)
+                end
+            end
+            updateStatusBar()
+            bookshelf_header = VerticalGroup:new{
+                align = "center",
+                status_bar,
                 VerticalSpan:new{ width = Screen:scaleBySize(39) },
                 CenterContainer:new{
                     dimen = Geom:new{ w = self.inner_dimen.w, h = search_height },

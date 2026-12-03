@@ -4,13 +4,16 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local ButtonSelector = require("ui/widget/buttonselector")
 local CheckButton = require("ui/widget/checkbutton")
 local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
 local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local lfs = require("libs/libkoreader-lfs")
+local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
 local ReadCollection = require("readcollection")
+local ReadHistory = require("readhistory")
 local SortWidget = require("ui/widget/sortwidget")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -30,6 +33,61 @@ local FileManagerCollection = WidgetContainer:extend{
 }
 
 local KINDLE_BOOKSHELF_COLLECTION = "__kindle_bookshelf__"
+local kindle_bookshelf_settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/kindle_bookshelf.lua")
+local kindle_bookshelf_added_at = kindle_bookshelf_settings:readSetting("added_at", {})
+
+local function sortKindleBookshelf(item_table)
+    local shelf_items = ReadCollection.coll[KINDLE_BOOKSHELF_COLLECTION] or {}
+    local seed_from_file_dates = next(kindle_bookshelf_added_at) == nil
+    local added_scan_time = os.time()
+    local added_at_updated = false
+    local shelf_files = {}
+
+    for file, item in pairs(shelf_items) do
+        shelf_files[file] = true
+        if kindle_bookshelf_added_at[file] == nil then
+            local attr = item.attr or {}
+            kindle_bookshelf_added_at[file] = seed_from_file_dates
+                and (attr.change or attr.modification) or added_scan_time
+            kindle_bookshelf_added_at[file] = kindle_bookshelf_added_at[file] or added_scan_time
+            added_at_updated = true
+        end
+    end
+
+    if added_at_updated then
+        kindle_bookshelf_settings:saveSetting("added_at", kindle_bookshelf_added_at)
+        kindle_bookshelf_settings:flush()
+    end
+
+    local last_read_file
+    for _, history_item in ipairs(ReadHistory.hist) do
+        if shelf_files[history_item.file] then
+            last_read_file = history_item.file
+            break
+        end
+    end
+
+    table.sort(item_table, function(a, b)
+        local a_is_last_read = a.file == last_read_file
+        local b_is_last_read = b.file == last_read_file
+        if a_is_last_read ~= b_is_last_read then
+            return a_is_last_read
+        end
+
+        local a_added_at = kindle_bookshelf_added_at[a.file] or 0
+        local b_added_at = kindle_bookshelf_added_at[b.file] or 0
+        if a_added_at ~= b_added_at then
+            return a_added_at > b_added_at
+        end
+
+        local a_modified = a.attr and a.attr.modification or 0
+        local b_modified = b.attr and b.attr.modification or 0
+        if a_modified ~= b_modified then
+            return a_modified > b_modified
+        end
+        return a.file < b.file
+    end)
+end
 
 function FileManagerCollection:init()
     self.show_mark = G_reader_settings:nilOrTrue("collection_show_mark")
@@ -184,7 +242,9 @@ function FileManagerCollection:showKindleBookshelf()
     settings.folders = {
         [root] = { subfolders = true, scan_on_show = not self.kindle_bookshelf_scanned },
     }
-    settings.collate = "title"
+    -- The bookshelf has one fixed order: last read, then newest added.
+    settings.collate = nil
+    settings.collate_reverse = nil
 
     self.kindle_bookshelf_opening_document = nil
     if self.ui.coverbrowser then
@@ -197,6 +257,7 @@ function FileManagerCollection:showKindleBookshelf()
 end
 
 function FileManagerCollection:updateItemTable(item_table, focused_file)
+    local build_item_table = item_table == nil
     if item_table == nil then
         item_table = {}
         for _, item in pairs(ReadCollection.coll[self.booklist_menu.path]) do
@@ -214,9 +275,11 @@ function FileManagerCollection:updateItemTable(item_table, focused_file)
                 table.insert(item_table, item_tmp)
             end
         end
-        if #item_table > 1 then
-            table.sort(item_table, self.sorting_func)
-        end
+    end
+    if self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION then
+        sortKindleBookshelf(item_table)
+    elseif build_item_table and #item_table > 1 then
+        table.sort(item_table, self.sorting_func)
     end
     local title, subtitle = self:getBookListTitle(item_table)
     if self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION then
@@ -760,6 +823,8 @@ function FileManagerCollection:showCollDialog()
         table.remove(buttons)
         table.remove(buttons)
         table.remove(buttons)
+        table.remove(buttons, 8) -- fixed bookshelf sorting
+        table.remove(buttons, 8) -- separator after sorting
         table.insert(buttons, 1, {{
             text = _("Refresh bookshelf"),
             callback = function()
