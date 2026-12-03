@@ -531,6 +531,11 @@ ReaderFooter.default_settings = {
 
 function ReaderFooter:init()
     self.settings = G_reader_settings:readSetting("footer", self.default_settings)
+    if (Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1")
+        and G_defaults:readSetting("DKINDLE_READER_INTERACTION") then
+        -- Keep the Kindle reader footer text, but hide its progress bar.
+        self.settings.disable_progress_bar = true
+    end
     self.settings.text_font_face_index = self.settings.text_font_face_index or self.default_settings.text_font_face_index
 
     self.additional_footer_content = {} -- array, where additional header content can be inserted.
