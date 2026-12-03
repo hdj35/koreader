@@ -19,6 +19,20 @@ local T = require("ffi/util").template
 local C_ = _.pgettext
 local optionsutil = require("ui/data/optionsutil")
 
+-- Prefer the matching Kindle system faces when KOReader's renderer exposes them,
+-- and use close KOReader faces as desktop/emulator fallbacks.
+local KINDLE_FONT_STYLES = {
+    { name = _("黑体"), files = { "STHeitiMedium.ttf" }, faces = { "Noto Sans CJK SC" } },
+    { name = _("楷体"), files = { "STKaiMedium.ttf" }, faces = { "JDLangZhengTi", "KaiTi", "楷体" } },
+    { name = _("宋体"), files = { "STSongMedium.ttf", "SongTMedium.ttf" }, faces = { "FZFW ZhuZi MinchoS", "Noto Serif" } },
+    { name = _("圆体"), files = { "TBGothicMed_213.ttf", "MYuan_Regular.ttf" }, faces = { "Noto Sans CJK SC" } },
+}
+local KINDLE_FONT_SIZE_VALUES = { 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 40 }
+local KINDLE_FONT_WEIGHT_VALUES = { 0, 0.5, 1, 1.5, 3 }
+local KINDLE_FONT_WEIGHT_LABELS = {
+    _("标准"), _("稍粗"), _("中粗"), _("较粗"), _("粗体"),
+}
+
 local ReaderFont = InputContainer:extend{
     font_face = nil,
     font_menu_title = _("Font"),
@@ -30,6 +44,8 @@ local ReaderFont = InputContainer:extend{
 local newly_added_fonts = nil -- not yet filled
 
 function ReaderFont:init()
+    self.kindle_font_settings_enabled = (Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1")
+        and G_defaults:readSetting("DKINDLE_READER_INTERACTION")
     self.ui.menu:registerToMainMenu(self)
     -- NOP our own gesture handling
     self.ges_events = nil
@@ -363,6 +379,15 @@ end
 
 function ReaderFont:addToMainMenu(menu_items)
     -- insert table to main reader menu
+    if self.kindle_font_settings_enabled then
+        menu_items.change_font = {
+            text = _("字体"),
+            sub_item_table_func = function()
+                return self:getKindleFontMenuTable()
+            end,
+        }
+        return
+    end
     menu_items.change_font = {
         text_func = function()
             return T(_("Font: %1"), BD.wrap(self.font_face))
@@ -813,6 +838,140 @@ function ReaderFont:addToRecentlySelectedList(face)
     if G_reader_settings:isTrue("font_menu_sort_by_recently_selected") then
         self.face_table.needs_refresh = true
     end
+end
+
+local function getClosestIndex(values, value)
+    local closest_index = 1
+    local closest_delta = math.huge
+    for index, candidate in ipairs(values) do
+        local delta = math.abs(candidate - value)
+        if delta < closest_delta then
+            closest_index = index
+            closest_delta = delta
+        end
+    end
+    return closest_index
+end
+
+function ReaderFont:getKindleFontFaceOptions()
+    cre = cre or require("document/credocument"):engineInit()
+    local options = {}
+    local used_faces = {}
+    local face_list = cre.getFontFaces()
+    for _, style in ipairs(KINDLE_FONT_STYLES) do
+        local matched_face, matched_filename, matched_index
+        for _, face in ipairs(face_list) do
+            local filename, face_index = cre.getFontFaceFilenameAndFaceIndex(face)
+            local basename = filename and filename:match("[^/]+$")
+            for _, candidate in ipairs(style.files) do
+                if basename and basename:lower() == candidate:lower() then
+                    matched_face, matched_filename, matched_index = face, filename, face_index
+                    break
+                end
+            end
+            if matched_face then break end
+        end
+        if not matched_face then
+            for _, candidate in ipairs(style.faces) do
+                for _, face in ipairs(face_list) do
+                    if face:lower() == candidate:lower() then
+                        matched_face = face
+                        matched_filename, matched_index = cre.getFontFaceFilenameAndFaceIndex(face)
+                        break
+                    end
+                end
+                if matched_face then break end
+            end
+        end
+        -- Avoid showing two Kindle labels that resolve to the same substitute font.
+        if matched_face and not used_faces[matched_face] then
+            used_faces[matched_face] = true
+            table.insert(options, {
+                name = style.name,
+                face = matched_face,
+                filename = matched_filename,
+                face_index = matched_index,
+            })
+        end
+    end
+    return options
+end
+
+function ReaderFont:getKindleFontMenuTable()
+    local menu_items = {}
+    for _, font_option in ipairs(self:getKindleFontFaceOptions()) do
+        table.insert(menu_items, {
+            text = font_option.name,
+            font_func = font_option.filename and function(size)
+                return Font:getFace(font_option.filename, size, font_option.face_index)
+            end or nil,
+            callback = function()
+                self:onSetFont(font_option.face)
+            end,
+            keep_menu_open = true,
+            radio = true,
+            checked_func = function()
+                return font_option.face == self.font_face
+            end,
+            menu_item_id = font_option.face,
+        })
+    end
+
+    if #menu_items == 0 then
+        table.insert(menu_items, {
+            text = _("No matching fonts available"),
+            enabled_func = function() return false end,
+        })
+    end
+    menu_items[#menu_items].separator = true
+
+    table.insert(menu_items, {
+        text_func = function()
+            local level = getClosestIndex(KINDLE_FONT_WEIGHT_VALUES, self.configurable.font_base_weight or 0)
+            return T(_("粗体：%1"), KINDLE_FONT_WEIGHT_LABELS[level])
+        end,
+        callback = function()
+            local SpinWidget = require("ui/widget/spinwidget")
+            local level = getClosestIndex(KINDLE_FONT_WEIGHT_VALUES, self.configurable.font_base_weight or 0)
+            UIManager:show(SpinWidget:new{
+                title_text = _("粗体"),
+                value = level,
+                value_min = 1,
+                value_max = #KINDLE_FONT_WEIGHT_VALUES,
+                value_step = 1,
+                default_value = 1,
+                keep_shown_on_apply = true,
+                callback = function(spin)
+                    self:onSetFontBaseWeight(KINDLE_FONT_WEIGHT_VALUES[math.floor(spin.value)])
+                end,
+            })
+        end,
+        separator = true,
+    })
+
+    table.insert(menu_items, {
+        text_func = function()
+            local level = getClosestIndex(KINDLE_FONT_SIZE_VALUES, self.configurable.font_size)
+            return T(_("字号：%1"), level)
+        end,
+        callback = function()
+            local SpinWidget = require("ui/widget/spinwidget")
+            local level = getClosestIndex(KINDLE_FONT_SIZE_VALUES, self.configurable.font_size)
+            UIManager:show(SpinWidget:new{
+                title_text = _("字号"),
+                value = level,
+                value_min = 1,
+                value_max = #KINDLE_FONT_SIZE_VALUES,
+                value_step = 1,
+                default_value = 4,
+                keep_shown_on_apply = true,
+                callback = function(spin)
+                    self:onSetFontSize(KINDLE_FONT_SIZE_VALUES[math.floor(spin.value)])
+                end,
+            })
+        end,
+    })
+    return menu_items
 end
 
 function ReaderFont:sortFaceList(face_list)
