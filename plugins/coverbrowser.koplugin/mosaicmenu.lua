@@ -635,12 +635,12 @@ function MosaicMenuItem:update()
         local label_height = self.menu.bookshelf_label_height
         local progress_width = Screen:scaleBySize(38)
         local label_gap = Screen:scaleBySize(4)
-        local title_width = self.width - progress_width - label_gap
-        local face = Font:getFace("smallinfofont")
+        local label_width = math.floor(self.width * 7 / 8)
+        local title_width = label_width - progress_width - label_gap
         local labels = HorizontalGroup:new{
             TextBoxWidget:new{
                 text = self.book_title or self.text,
-                face = face,
+                face = Font:getFace("smallinfofont", 16),
                 width = title_width,
                 height = label_height,
                 height_adjust = true,
@@ -650,7 +650,7 @@ function MosaicMenuItem:update()
             HorizontalSpan:new{ width = label_gap },
             TextBoxWidget:new{
                 text = self.book_progress or "",
-                face = face,
+                face = Font:getFace("xx_smallinfofont", 12),
                 width = progress_width,
                 height = label_height,
                 height_adjust = true,
@@ -662,7 +662,10 @@ function MosaicMenuItem:update()
             align = "left",
             widget,
             VerticalSpan:new{ width = Screen:scaleBySize(2) },
-            labels,
+            CenterContainer:new{
+                dimen = Geom:new{ w = self.width, h = label_height },
+                labels,
+            },
         }
     end
 
@@ -862,7 +865,7 @@ function MosaicMenu:_recalculateDimen()
         end
     end
     if self.kindle_bookshelf then
-        self.bookshelf_label_height = Screen:scaleBySize(20)
+        self.bookshelf_label_height = Screen:scaleBySize(48)
         self.bookshelf_header_height = getBookshelfHeaderHeight()
         self.others_height = self.others_height + self.bookshelf_header_height
     end
