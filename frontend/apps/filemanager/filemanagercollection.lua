@@ -194,37 +194,6 @@ function FileManagerCollection:showKindleBookshelf()
     return shown
 end
 
-function FileManagerCollection:showKindleBookshelfSearch()
-    local search_dialog
-    search_dialog = InputDialog:new{
-        title = _("Search bookshelf"),
-        input = self.kindle_bookshelf_search_query or "",
-        input_hint = _("Book title or author"),
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    id = "close",
-                    callback = function()
-                        UIManager:close(search_dialog)
-                    end,
-                },
-                {
-                    text = _("Search"),
-                    callback = function()
-                        local search_query = search_dialog:getInputText()
-                        self.kindle_bookshelf_search_query = search_query ~= "" and search_query or nil
-                        UIManager:close(search_dialog)
-                        self:updateItemTable()
-                    end,
-                },
-            },
-        },
-    }
-    UIManager:show(search_dialog)
-    search_dialog:onShowKeyboard()
-end
-
 function FileManagerCollection:updateItemTable(item_table, focused_file)
     if item_table == nil then
         item_table = {}

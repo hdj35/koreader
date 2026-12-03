@@ -12,6 +12,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local IconWidget = require("ui/widget/iconwidget")
 local ImageWidget = require("ui/widget/imagewidget")
+local InputText = require("ui/widget/inputtext")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
@@ -942,51 +943,95 @@ function MosaicMenu:_updateItemsBuildUI()
     local line_layout = {}
     local select_number
     if self.kindle_bookshelf then
-        local chevron_height = Screen:scaleBySize(18)
-        local search_height = Screen:scaleBySize(61)
-        local search_button = Button:new{
-            text = _("Search"),
-            align = "left",
-            text_font_face = "smallinfofont",
-            text_font_size = 20,
-            text_font_bold = false,
-            width = self.inner_dimen.w - 2 * Screen:scaleBySize(28),
-            height = search_height,
-            bordersize = Size.border.thin,
-            radius = Screen:scaleBySize(28),
-            padding_h = Screen:scaleBySize(22),
-            padding_v = Screen:scaleBySize(4),
-            callback = function()
-                self._manager:showKindleBookshelfSearch()
-            end,
-            show_parent = self.show_parent,
-        }
-        local bookshelf_header = VerticalGroup:new{
-            align = "center",
-            VerticalSpan:new{ width = Screen:scaleBySize(4) },
-            CenterContainer:new{
-                dimen = Geom:new{ w = self.inner_dimen.w, h = chevron_height },
-                Button:new{
-                    icon = "chevron.up",
-                    icon_rotation_angle = 180,
-                    icon_width = Screen:scaleBySize(90),
-                    icon_height = chevron_height,
-                    bordersize = 0,
-                    margin = 0,
-                    padding = 0,
-                    callback = function()
-                        self._manager:showCollDialog()
-                    end,
-                    show_parent = self.show_parent,
+        local bookshelf_header = self.bookshelf_header
+        if not bookshelf_header then
+            local chevron_height = Screen:scaleBySize(18)
+            local search_height = Screen:scaleBySize(61)
+            local search_width = self.inner_dimen.w - 2 * Screen:scaleBySize(28)
+            local border_size = Size.border.thin
+            local search_clear_width = Screen:scaleBySize(42)
+            local search_padding = Screen:scaleBySize(16)
+            local search_content_width = search_width - 2 * border_size
+            local search_content_height = search_height - 2 * border_size
+            local search_input
+            search_input = InputText:new{
+                text = self._manager.kindle_bookshelf_search_query or "",
+                hint = _("Search"),
+                parent = self,
+                width = search_content_width - search_clear_width - 2 * search_padding,
+                height = search_content_height - 2 * search_padding,
+                padding = search_padding,
+                margin = 0,
+                bordersize = 0,
+                face = Font:getFace("smallinfofont"),
+                edit_callback = function(edited)
+                    if not edited then return end
+                    local query = search_input:getText()
+                    self._manager.kindle_bookshelf_search_query = query ~= "" and query or nil
+                    self._manager:updateItemTable()
+                end,
+                show_parent = self.show_parent,
+            }
+            self.bookshelf_search_input = search_input
+            self.onCloseDialog = self.onCloseDialog or function(menu)
+                if menu.bookshelf_search_input then
+                    menu.bookshelf_search_input:onCloseKeyboard()
+                end
+            end
+            local clear_button = Button:new{
+                icon = "close",
+                icon_width = Screen:scaleBySize(22),
+                icon_height = Screen:scaleBySize(22),
+                width = search_clear_width,
+                height = search_content_height,
+                bordersize = 0,
+                margin = 0,
+                padding = 0,
+                callback = function()
+                    if search_input:getText() ~= "" then
+                        search_input:delAll()
+                    end
+                end,
+                show_parent = self.show_parent,
+            }
+            local search_bar = FrameContainer:new{
+                width = search_width,
+                height = search_height,
+                bordersize = border_size,
+                radius = Screen:scaleBySize(28),
+                margin = 0,
+                padding = 0,
+                background = Blitbuffer.COLOR_WHITE,
+                HorizontalGroup:new{ align = "center", search_input, clear_button },
+            }
+            bookshelf_header = VerticalGroup:new{
+                align = "center",
+                VerticalSpan:new{ width = Screen:scaleBySize(4) },
+                CenterContainer:new{
+                    dimen = Geom:new{ w = self.inner_dimen.w, h = chevron_height },
+                    Button:new{
+                        icon = "chevron.up",
+                        icon_rotation_angle = 180,
+                        icon_width = Screen:scaleBySize(90),
+                        icon_height = chevron_height,
+                        bordersize = 0,
+                        margin = 0,
+                        padding = 0,
+                        callback = function()
+                            self._manager:showCollDialog()
+                        end,
+                        show_parent = self.show_parent,
+                    },
                 },
-            },
-            VerticalSpan:new{ width = Screen:scaleBySize(39) },
-            CenterContainer:new{
-                dimen = Geom:new{ w = self.inner_dimen.w, h = search_height },
-                search_button,
-            },
-            VerticalSpan:new{ width = Screen:scaleBySize(74) },
-        }
+                VerticalSpan:new{ width = Screen:scaleBySize(39) },
+                CenterContainer:new{
+                    dimen = Geom:new{ w = self.inner_dimen.w, h = search_height },
+                    search_bar,
+                },
+                VerticalSpan:new{ width = Screen:scaleBySize(74) },
+            }
+            self.bookshelf_header = bookshelf_header
+        end
         self.content_group[1] = bookshelf_header
         if not self.bookshelf_scroll_container then
             self.bookshelf_scroll_container = ScrollableContainer:new{
