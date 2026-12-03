@@ -111,6 +111,8 @@ function FileManagerCollection:onShowColl(collection_name)
     local booklist_options = {
         name = "collections",
         path = collection_name,
+        no_title = is_kindle_bookshelf,
+        show_path = not is_kindle_bookshelf,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             if self.selected_files then
@@ -192,6 +194,37 @@ function FileManagerCollection:showKindleBookshelf()
     return shown
 end
 
+function FileManagerCollection:showKindleBookshelfSearch()
+    local search_dialog
+    search_dialog = InputDialog:new{
+        title = _("Search bookshelf"),
+        input = self.kindle_bookshelf_search_query or "",
+        input_hint = _("Book title or author"),
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(search_dialog)
+                    end,
+                },
+                {
+                    text = _("Search"),
+                    callback = function()
+                        local search_query = search_dialog:getInputText()
+                        self.kindle_bookshelf_search_query = search_query ~= "" and search_query or nil
+                        UIManager:close(search_dialog)
+                        self:updateItemTable()
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(search_dialog)
+    search_dialog:onShowKeyboard()
+end
+
 function FileManagerCollection:updateItemTable(item_table, focused_file)
     if item_table == nil then
         item_table = {}
@@ -233,6 +266,15 @@ function FileManagerCollection:isItemMatch(item)
                     return false
                 end
             end
+        end
+    end
+    if self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION and self.kindle_bookshelf_search_query then
+        local query = self.kindle_bookshelf_search_query
+        local bookinfo = self.ui.coverbrowser and self.ui.coverbrowser:getBookInfo(item.file)
+        if util.stringSearch(item.text, query, false) == 0
+            and not (bookinfo and bookinfo.title and util.stringSearch(bookinfo.title, query, false) ~= 0)
+            and not (bookinfo and bookinfo.authors and util.stringSearch(bookinfo.authors, query, false) ~= 0) then
+            return false
         end
     end
     return true

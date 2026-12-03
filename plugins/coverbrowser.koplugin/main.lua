@@ -1,4 +1,5 @@
 local UIManager = require("ui/uimanager")
+local VerticalSpan = require("ui/widget/verticalspan")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local _ = require("gettext")
@@ -742,6 +743,25 @@ function CoverBrowser.getUpdateItemTableFunc(display_mode)
             booklist_menu._coverbrowser_overridden = true
             if widget_id == "collections" then
                 booklist_menu.kindle_bookshelf = this.kindle_bookshelf
+                if booklist_menu.kindle_bookshelf then
+                    local update_page_info = booklist_menu.updatePageInfo
+                    booklist_menu.updatePageInfo = function(menu, ...)
+                        update_page_info(menu, ...)
+                        menu.page_info_text:setText("")
+                        menu.page_info_text:disableWithoutDimming()
+                        menu.page_info_left_chev:hide()
+                        menu.page_info_right_chev:hide()
+                        menu.page_info_first_chev:hide()
+                        menu.page_info_last_chev:hide()
+                        for i = #menu.page_info, 1, -1 do
+                            menu.page_info[i] = nil
+                        end
+                        menu.kindle_bookshelf_page_info_spacer = menu.kindle_bookshelf_page_info_spacer
+                            or VerticalSpan:new{ width = 0 }
+                        menu.page_info[1] = menu.kindle_bookshelf_page_info_spacer
+                        menu.page_info:resetLayout()
+                    end
+                end
             end
 
             -- In both mosaic and list modes, replace original methods with those from
@@ -758,7 +778,7 @@ function CoverBrowser.getUpdateItemTableFunc(display_mode)
                 booklist_menu._updateItemsBuildUI = MosaicMenu._updateItemsBuildUI
                 -- Set MosaicMenu behaviour:
                 booklist_menu._do_cover_images = display_mode ~= "mosaic_text"
-                booklist_menu._do_center_partial_rows = true -- nicer looking when few elements
+                booklist_menu._do_center_partial_rows = not booklist_menu.kindle_bookshelf -- nicer looking when few elements
             elseif booklist_menu.display_mode_type == "list" then
                 -- Replace some other original methods with those from our ListMenu
                 local ListMenu = require("listmenu")
@@ -772,7 +792,8 @@ function CoverBrowser.getUpdateItemTableFunc(display_mode)
             if widget_id == "history" then
                 booklist_menu._do_hint_opened = BookInfoManager:getSetting("history_hint_opened")
             elseif widget_id == "collections" then
-                booklist_menu._do_hint_opened = BookInfoManager:getSetting("collections_hint_opened")
+                booklist_menu._do_hint_opened = not booklist_menu.kindle_bookshelf
+                    and BookInfoManager:getSetting("collections_hint_opened")
             else -- "filesearcher"
                 booklist_menu._do_hint_opened = true
             end

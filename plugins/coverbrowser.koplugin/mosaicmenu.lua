@@ -1,6 +1,7 @@
 local BD = require("ui/bidi")
 local Blitbuffer = require("ffi/blitbuffer")
 local BottomContainer = require("ui/widget/container/bottomcontainer")
+local Button = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Device = require("device")
 local Font = require("ui/font")
@@ -16,6 +17,7 @@ local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
 local ReadCollection = require("readcollection")
+local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local UnderlineContainer = require("ui/widget/container/underlinecontainer")
@@ -42,6 +44,10 @@ local abandoned_mark
 local complete_mark
 local collection_mark
 local progress_widget
+
+local function getBookshelfHeaderHeight()
+    return Screen:scaleBySize(4 + 18 + 39 + 61 + 74)
+end
 
 -- We may find a better algorithm, or just a set of
 -- nice looking combinations of 3 sizes to iterate thru
@@ -375,9 +381,10 @@ function MosaicMenuItem:update()
     -- a known file with image / without image, or a not yet known file
     local widget
 
+    local cover_height = self.menu.kindle_bookshelf and self.menu.item_cover_height or self.height
     local dimen = Geom:new{
         w = self.width,
-        h = self.height,
+        h = cover_height,
     }
 
     -- We'll draw a border around cover images, it may not be
@@ -491,10 +498,16 @@ function MosaicMenuItem:update()
 
         local book_info = self.menu.getBookInfo(self.filepath)
         self.been_opened = book_info.been_opened
+        self.book_title = self.text:gsub("%.[^%.]+$", "")
+        self.book_progress = self.been_opened and book_info.percent_finished
+            and string.format("%d%%", math.floor(100 * book_info.percent_finished + 0.5)) or ""
         if bookinfo then -- This book is known
+            if not bookinfo.ignore_meta and bookinfo.title then
+                self.book_title = bookinfo.title
+            end
             self.percent_finished = book_info.percent_finished
             self.status = book_info.status
-            self.show_progress_bar = self.status ~= "complete"
+            self.show_progress_bar = not self.menu.kindle_bookshelf and self.status ~= "complete"
                 and BookInfoManager:getSetting("show_progress_in_mosaic") and self.percent_finished
 
             local cover_bb_used = false
@@ -613,6 +626,41 @@ function MosaicMenuItem:update()
                 }
             }
         end
+    end
+
+    if self.menu.kindle_bookshelf and not self.is_directory then
+        local label_height = self.menu.bookshelf_label_height
+        local progress_width = Screen:scaleBySize(38)
+        local label_gap = Screen:scaleBySize(4)
+        local title_width = self.width - progress_width - label_gap
+        local face = Font:getFace("smallinfofont")
+        local labels = HorizontalGroup:new{
+            TextBoxWidget:new{
+                text = self.book_title or self.text,
+                face = face,
+                width = title_width,
+                height = label_height,
+                height_adjust = true,
+                height_overflow_show_ellipsis = true,
+                alignment = "left",
+            },
+            HorizontalSpan:new{ width = label_gap },
+            TextBoxWidget:new{
+                text = self.book_progress or "",
+                face = face,
+                width = progress_width,
+                height = label_height,
+                height_adjust = true,
+                height_overflow_show_ellipsis = true,
+                alignment = "right",
+            },
+        }
+        widget = VerticalGroup:new{
+            align = "left",
+            widget,
+            VerticalSpan:new{ width = Screen:scaleBySize(2) },
+            labels,
+        }
     end
 
     -- Fill container with our widget
@@ -788,6 +836,10 @@ function MosaicMenu:_recalculateDimen()
         self.nb_cols = self.nb_cols_landscape
         self.nb_rows = self.nb_rows_landscape
     end
+    if self.kindle_bookshelf then
+        self.nb_cols = 3
+        self.nb_rows = math.max(1, math.ceil(#self.item_table / self.nb_cols))
+    end
     self.perpage = self.nb_rows * self.nb_cols
     self.page_num = math.ceil(#self.item_table / self.perpage)
     -- fix current page if out of range
@@ -802,15 +854,27 @@ function MosaicMenu:_recalculateDimen()
         if not self.no_title then
             self.others_height = self.others_height + self.title_bar.dimen.h
         end
-        if self.page_info then
+        if self.page_info and not self.kindle_bookshelf then
             self.others_height = self.others_height + self.page_info:getSize().h
         end
+    end
+    if self.kindle_bookshelf then
+        self.bookshelf_label_height = Screen:scaleBySize(20)
+        self.bookshelf_header_height = getBookshelfHeaderHeight()
+        self.others_height = self.others_height + self.bookshelf_header_height
     end
 
     -- Set our items target size
     self.item_margin = Screen:scaleBySize(10)
-    self.item_height = math.floor((self.inner_dimen.h - self.others_height - (1+self.nb_rows)*self.item_margin) / self.nb_rows)
     self.item_width = math.floor((self.inner_dimen.w - (1+self.nb_cols)*self.item_margin) / self.nb_cols)
+    if self.kindle_bookshelf then
+        -- Keep covers at a book-like size and let the shelf scroll vertically.
+        self.item_cover_height = math.floor(self.item_width * 1.1)
+        self.item_height = self.item_cover_height + self.bookshelf_label_height + Screen:scaleBySize(2)
+        self.bookshelf_row_margin = Screen:scaleBySize(28)
+    else
+        self.item_height = math.floor((self.inner_dimen.h - self.others_height - (1+self.nb_rows)*self.item_margin) / self.nb_rows)
+    end
     self.item_dimen = Geom:new{
         x = 0, y = 0,
         w = self.item_width,
@@ -877,6 +941,69 @@ function MosaicMenu:_updateItemsBuildUI()
     local idx_offset = (self.page - 1) * self.perpage
     local line_layout = {}
     local select_number
+    if self.kindle_bookshelf then
+        local chevron_height = Screen:scaleBySize(18)
+        local search_height = Screen:scaleBySize(61)
+        local search_button = Button:new{
+            text = _("Search"),
+            align = "left",
+            text_font_face = "smallinfofont",
+            text_font_size = 20,
+            text_font_bold = false,
+            width = self.inner_dimen.w - 2 * Screen:scaleBySize(28),
+            height = search_height,
+            bordersize = Size.border.thin,
+            radius = Screen:scaleBySize(28),
+            padding_h = Screen:scaleBySize(22),
+            padding_v = Screen:scaleBySize(4),
+            callback = function()
+                self._manager:showKindleBookshelfSearch()
+            end,
+            show_parent = self.show_parent,
+        }
+        local bookshelf_header = VerticalGroup:new{
+            align = "center",
+            VerticalSpan:new{ width = Screen:scaleBySize(4) },
+            CenterContainer:new{
+                dimen = Geom:new{ w = self.inner_dimen.w, h = chevron_height },
+                Button:new{
+                    icon = "chevron.up",
+                    icon_rotation_angle = 180,
+                    icon_width = Screen:scaleBySize(90),
+                    icon_height = chevron_height,
+                    bordersize = 0,
+                    margin = 0,
+                    padding = 0,
+                    callback = function()
+                        self._manager:showCollDialog()
+                    end,
+                    show_parent = self.show_parent,
+                },
+            },
+            VerticalSpan:new{ width = Screen:scaleBySize(39) },
+            CenterContainer:new{
+                dimen = Geom:new{ w = self.inner_dimen.w, h = search_height },
+                search_button,
+            },
+            VerticalSpan:new{ width = Screen:scaleBySize(74) },
+        }
+        self.content_group[1] = bookshelf_header
+        if not self.bookshelf_scroll_container then
+            self.bookshelf_scroll_container = ScrollableContainer:new{
+                dimen = Geom:new{ x = 0, y = 0, w = self.inner_dimen.w, h = 0 },
+                scroll_bar_width = 0,
+                show_parent = self,
+                self.item_group,
+            }
+            self.cropping_widget = self.bookshelf_scroll_container
+            self.content_group[2] = self.bookshelf_scroll_container
+        end
+        self.bookshelf_scroll_container.dimen.w = self.inner_dimen.w
+        self.bookshelf_scroll_container.dimen.h = self.inner_dimen.h - self.bookshelf_header_height
+        self.bookshelf_scroll_container._is_scrollable = nil
+        self.bookshelf_scroll_container._scroll_offset_y = 0
+        self.content_group:resetLayout()
+    end
     for idx = 1, self.perpage do
         local index = idx_offset + idx
         local entry = self.item_table[index]
@@ -897,7 +1024,8 @@ function MosaicMenu:_updateItemsBuildUI()
                 table.insert(self.layout, line_layout)
             end
             line_layout = {}
-            table.insert(self.item_group, VerticalSpan:new{ width = self.item_margin })
+            local row_margin = self.kindle_bookshelf and self.bookshelf_row_margin or self.item_margin
+            table.insert(self.item_group, VerticalSpan:new{ width = row_margin })
             cur_row = HorizontalGroup:new{}
             -- Have items on the possibly non-fully filled last row aligned to the left
             local container = self._do_center_partial_rows and CenterContainer or LeftContainer
@@ -937,7 +1065,12 @@ function MosaicMenu:_updateItemsBuildUI()
         end
     end
     table.insert(self.layout, line_layout)
-    table.insert(self.item_group, VerticalSpan:new{ width = self.item_margin }) -- bottom padding
+    local bottom_margin = self.kindle_bookshelf and self.bookshelf_row_margin or self.item_margin
+    table.insert(self.item_group, VerticalSpan:new{ width = bottom_margin }) -- bottom padding
+    if self.bookshelf_scroll_container then
+        self.bookshelf_scroll_container._is_scrollable = nil
+        self.bookshelf_scroll_container._scroll_offset_y = 0
+    end
     return select_number
 end
 
