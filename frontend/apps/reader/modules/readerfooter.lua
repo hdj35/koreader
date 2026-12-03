@@ -58,6 +58,8 @@ local MODE = {
     additional_content = 22,
 }
 
+local KINDLE_FOOTER_MODE_ORDER = { "chapter_time", "book_time", "position", "off" }
+
 local symbol_prefix = {
     letters = {
         time = nil,
@@ -531,10 +533,15 @@ ReaderFooter.default_settings = {
 
 function ReaderFooter:init()
     self.settings = G_reader_settings:readSetting("footer", self.default_settings)
-    if (Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1")
-        and G_defaults:readSetting("DKINDLE_READER_INTERACTION") then
+    self.kindle_footer_enabled = (Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1")
+        and G_defaults:readSetting("DKINDLE_READER_INTERACTION")
+    if self.kindle_footer_enabled then
         -- Keep the Kindle reader footer text, but hide its progress bar.
         self.settings.disable_progress_bar = true
+        -- Footer typography stays independent from the book's reading font.
+        self.settings.text_font_size = 13
+        self.settings.text_font_bold = true
+        self.kindle_footer_mode = G_reader_settings:readSetting("kindle_reader_footer_mode", "chapter_time")
     end
     self.settings.text_font_face_index = self.settings.text_font_face_index or self.default_settings.text_font_face_index
 
@@ -569,6 +576,11 @@ function ReaderFooter:init()
         self.mode_list[self.mode_index[i]] = i
     end
     self:set_has_no_mode()
+    if self.kindle_footer_enabled then
+        -- Kindle's compact footer has its own modes, independent of KOReader's
+        -- configurable list of status items.
+        self.has_no_mode = false
+    end
     self.reclaim_height = self.settings.reclaim_height
 
     if not FontChooser.isFontRegistered(self.settings.text_font_face) then
@@ -604,13 +616,15 @@ function ReaderFooter:init()
     }
     self:updateFooterContainer()
     self.mode = G_reader_settings:readSetting("reader_footer_mode") or self.mode
-    if self.has_no_mode and self.settings.disable_progress_bar then
+    if not self.kindle_footer_enabled and self.has_no_mode and self.settings.disable_progress_bar then
         self.mode = self.mode_list.off
         self.view.footer_visible = false
         self:resetLayout()
         self.footer_text.height = 0
     end
-    if self.settings.all_at_once then
+    if self.kindle_footer_enabled then
+        self:applyFooterMode()
+    elseif self.settings.all_at_once then
         self.view.footer_visible = (self.mode ~= self.mode_list.off)
         self:updateFooterTextGenerator()
         if self.settings.progress_bar_position ~= "alongside" and self.has_no_mode then
@@ -757,6 +771,9 @@ local option_help_text = {
 }
 
 function ReaderFooter:updateFooterContainer()
+    if self.kindle_footer_enabled then
+        self.settings.disable_progress_bar = true
+    end
     local margin_span = HorizontalSpan:new{ width = self.horizontal_margin }
     self.vertical_frame = VerticalGroup:new{}
     if self.settings.bottom_horizontal_separator then
@@ -987,7 +1004,104 @@ function ReaderFooter:getHeight()
     end
 end
 
+function ReaderFooter:getKindleTimeRemaining(scope)
+    if not self.pageno or not self.ui.statistics then return end
+
+    local pages_left
+    if scope == "chapter" then
+        pages_left = self.ui.toc:getChapterPagesLeft(self.pageno, true)
+            or self.ui.document:getTotalPagesLeft(self.pageno)
+    else
+        pages_left = self.ui.document:getTotalPagesLeft(self.pageno)
+    end
+    if type(pages_left) ~= "number" or pages_left < 0 then return end
+
+    local statistics = self.ui.statistics
+    -- ReaderStatistics seeds a placeholder average before any page has been read.
+    -- Don't present that as a real remaining-time estimate.
+    if (statistics.book_read_pages or 0) + (statistics.mem_read_pages or 0) == 0 then return end
+    if not statistics:getTimeForPages(pages_left) then return end
+    return datetime.secondsToClockDuration("letters", pages_left * statistics.avg_time, true, true, true)
+end
+
+function ReaderFooter:getKindleFooterModes()
+    local modes = {}
+    if self:getKindleTimeRemaining("chapter") then
+        table.insert(modes, "chapter_time")
+    end
+    if self:getKindleTimeRemaining("book") then
+        table.insert(modes, "book_time")
+    end
+    table.insert(modes, "position")
+    table.insert(modes, "off")
+    return modes
+end
+
+function ReaderFooter:normalizeKindleFooterMode(mode)
+    local modes = self:getKindleFooterModes()
+    for _, available_mode in ipairs(modes) do
+        if available_mode == mode then return mode end
+    end
+
+    local current_index
+    for i, known_mode in ipairs(KINDLE_FOOTER_MODE_ORDER) do
+        if known_mode == mode then
+            current_index = i
+            break
+        end
+    end
+    if current_index then
+        for i = current_index + 1, #KINDLE_FOOTER_MODE_ORDER do
+            for _, available_mode in ipairs(modes) do
+                if available_mode == KINDLE_FOOTER_MODE_ORDER[i] then
+                    return available_mode
+                end
+            end
+        end
+    end
+    return modes[1]
+end
+
+function ReaderFooter:genKindleFooterText()
+    local mode = self:normalizeKindleFooterMode(self.kindle_footer_mode)
+    if mode ~= self.kindle_footer_mode then
+        self.kindle_footer_mode = mode
+        G_reader_settings:saveSetting("kindle_reader_footer_mode", mode)
+    end
+    if mode == "off" then return "" end
+
+    local left_generator
+    if mode == "chapter_time" then
+        left_generator = function(footer)
+            local remaining = footer:getKindleTimeRemaining("chapter")
+            return remaining and ("本章还剩：" .. remaining) or ""
+        end
+    elseif mode == "book_time" then
+        left_generator = function(footer)
+            local remaining = footer:getKindleTimeRemaining("book")
+            return remaining and ("全书还剩：" .. remaining) or ""
+        end
+    else -- position
+        left_generator = function(footer)
+            return ("位置 #%d"):format(footer.pageno or 1)
+        end
+    end
+
+    local percentage_generator = function(footer)
+        return ("%.0f%%"):format((footer.percent_finished or 0) * 100)
+    end
+    self.footerTextGenerators = {
+        left_generator,
+        footerTextGeneratorMap.dynamic_filler,
+        percentage_generator,
+    }
+    return self:genAllFooterText()
+end
+
 function ReaderFooter:updateFooterTextGenerator()
+    if self.kindle_footer_enabled then
+        return true
+    end
     local footerTextGenerators = {}
     for i, m in pairs(self.mode_index) do
         if self.settings[m] then
@@ -2312,7 +2426,7 @@ function ReaderFooter:_updateFooterText(force_repaint, full_repaint)
     self.footer_text:setText(text)
 
     if self.settings.disable_progress_bar then
-        if self.has_no_mode or text == "" then
+        if (self.has_no_mode and not self.kindle_footer_enabled) or text == "" then
             self.text_width = 0
             self.footer_text.height = 0
         else
@@ -2473,6 +2587,19 @@ function ReaderFooter:onReaderReady()
 end
 
 function ReaderFooter:applyFooterMode(mode)
+    if self.kindle_footer_enabled then
+        local prev_visible_state = self.view.footer_visible
+        self.view.footer_visible = self.kindle_footer_mode ~= "off"
+        self.genFooterText = self.view.footer_visible and ReaderFooter.genKindleFooterText
+            or footerTextGeneratorMap.empty
+        if prev_visible_state ~= nil and self.view.footer_visible ~= prev_visible_state then
+            self:updateFooterContainer()
+            self:resetLayout(true)
+            self.visibility_change = true
+        end
+        return
+    end
+
     if mode ~= nil then self.mode = mode end
     local prev_visible_state = self.view.footer_visible
     self.view.footer_visible = (self.mode ~= self.mode_list.off)
@@ -2508,18 +2635,32 @@ function ReaderFooter:applyFooterMode(mode)
 end
 
 function ReaderFooter:onEnterFlippingMode()
+    if self.kindle_footer_enabled then
+        self.orig_kindle_footer_mode = self.kindle_footer_mode
+        self.kindle_footer_mode = "position"
+        self:applyFooterMode()
+        self:rescheduleFooterAutoRefreshIfNeeded()
+        return
+    end
     self.orig_mode = self.mode
     self:applyFooterMode(self.mode_list.page_progress)
     self:rescheduleFooterAutoRefreshIfNeeded()
 end
 
 function ReaderFooter:onExitFlippingMode()
+    if self.kindle_footer_enabled then
+        self.kindle_footer_mode = self.orig_kindle_footer_mode or "position"
+        self.orig_kindle_footer_mode = nil
+        self:applyFooterMode()
+        self:rescheduleFooterAutoRefreshIfNeeded()
+        return
+    end
     self:applyFooterMode(self.orig_mode)
     self:rescheduleFooterAutoRefreshIfNeeded()
 end
 
 function ReaderFooter:TapFooter(ges)
-    if self.view.flipping_visible and ges then
+    if self.view.flipping_visible and ges and not self.kindle_footer_enabled then
         local pos = ges.pos
         local dimen = self.progress_bar.dimen
         -- if reader footer is not drawn before the dimen value should be nil
@@ -2535,6 +2676,24 @@ function ReaderFooter:TapFooter(ges)
 end
 
 function ReaderFooter:onToggleFooterMode()
+    if self.kindle_footer_enabled then
+        local modes = self:getKindleFooterModes()
+        local mode = self:normalizeKindleFooterMode(self.kindle_footer_mode)
+        local current_index = 0
+        for i, available_mode in ipairs(modes) do
+            if available_mode == mode then
+                current_index = i
+                break
+            end
+        end
+        self.kindle_footer_mode = modes[(current_index % #modes) + 1]
+        G_reader_settings:saveSetting("kindle_reader_footer_mode", self.kindle_footer_mode)
+        self:applyFooterMode()
+        self:onUpdateFooter(true)
+        self:rescheduleFooterAutoRefreshIfNeeded()
+        return true
+    end
+
     if self.has_no_mode and self.settings.disable_progress_bar then return end
     if self.settings.all_at_once or self.has_no_mode then
         if self.mode >= 1 then
