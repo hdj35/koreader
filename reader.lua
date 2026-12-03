@@ -252,10 +252,15 @@ elseif directory then
 else
     -- Get which file to start with
     local last_file = G_reader_settings:readSetting("lastfile")
+    local kindle_bookshelf_device = Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1"
+    if kindle_bookshelf_device and not G_reader_settings:isTrue("kindle_bookshelf_startup_migrated") then
+        G_reader_settings:saveSetting("start_with", "bookshelf")
+        G_reader_settings:makeTrue("kindle_bookshelf_startup_migrated")
+    end
     local start_with = G_reader_settings:readSetting("start_with") or "filemanager"
 
     local QuickStart = require("ui/quickstart")
-    if not QuickStart:isShown() then
+    if not QuickStart:isShown() and start_with ~= "bookshelf" then
         start_with = "last"
         last_file = QuickStart:getQuickStart()
     end
@@ -287,11 +292,16 @@ else
     else
         local FileManager = require("apps/filemanager/filemanager")
         local home_dir = G_reader_settings:readSetting("home_dir") or Device.home_dir or lfs.currentdir()
+        if start_with == "bookshelf" then
+            home_dir = require("apps/filemanager/filemanagercollection").getKindleBookshelfRoot()
+        end
         -- Instantiate FM
         FileManager:showFiles(home_dir)
         -- Always open FM modules on top of filemanager, so closing 'em doesn't result in an exit
         -- because of an empty widget stack, and so they can interact with the FM instance as expected.
-        if start_with == "history" then
+        if start_with == "bookshelf" then
+            FileManager.instance.collections:showKindleBookshelf()
+        elseif start_with == "history" then
             FileManager.instance.history:onShowHist()
         elseif start_with == "favorites" then
             FileManager.instance.collections:onShowColl()

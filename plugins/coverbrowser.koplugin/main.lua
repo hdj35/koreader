@@ -540,9 +540,9 @@ end
 function CoverBrowser.initGrid(menu, display_mode)
     if menu == nil then return end
     if menu.nb_cols_portrait == nil then
-        menu.nb_cols_portrait  = BookInfoManager:getSetting("nb_cols_portrait") or 3
+        menu.nb_cols_portrait  = menu.kindle_bookshelf and 3 or (BookInfoManager:getSetting("nb_cols_portrait") or 3)
         menu.nb_rows_portrait  = BookInfoManager:getSetting("nb_rows_portrait") or 3
-        menu.nb_cols_landscape = BookInfoManager:getSetting("nb_cols_landscape") or 4
+        menu.nb_cols_landscape = menu.kindle_bookshelf and 3 or (BookInfoManager:getSetting("nb_cols_landscape") or 4)
         menu.nb_rows_landscape = BookInfoManager:getSetting("nb_rows_landscape") or 2
         -- initial List mode files_per_page will be calculated and saved by ListMenu on the first drawing
         menu.files_per_page = BookInfoManager:getSetting("files_per_page")
@@ -740,6 +740,9 @@ function CoverBrowser.getUpdateItemTableFunc(display_mode)
 
         if not booklist_menu._coverbrowser_overridden then
             booklist_menu._coverbrowser_overridden = true
+            if widget_id == "collections" then
+                booklist_menu.kindle_bookshelf = this.kindle_bookshelf
+            end
 
             -- In both mosaic and list modes, replace original methods with those from
             -- our generic CoverMenu

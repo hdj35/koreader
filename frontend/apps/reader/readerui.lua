@@ -587,6 +587,14 @@ function ReaderUI:showFileManager(file, selected_files)
         last_dir, last_file = self:getLastDirFile(true)
     end
     local FileManager = require("apps/filemanager/filemanager")
+    if G_reader_settings:readSetting("start_with") == "bookshelf" then
+        if not FileManager.instance then
+            local FileManagerCollection = require("apps/filemanager/filemanagercollection")
+            FileManager:showFiles(FileManagerCollection.getKindleBookshelfRoot())
+        end
+        FileManager.instance.collections:showKindleBookshelf()
+        return
+    end
     if FileManager.instance then
         FileManager.instance.file_chooser:changeToPath(last_dir, last_file)
         FileManager.instance.selected_files = selected_files

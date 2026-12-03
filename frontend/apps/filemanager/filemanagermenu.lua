@@ -978,6 +978,7 @@ end
 function FileManagerMenu:getStartWithMenuTable()
     local start_withs = {
         { _("file browser"), "filemanager" },
+        { _("Bookshelf"), "bookshelf" },
         { _("history"), "history" },
         { _("favorites"), "favorites" },
         { _("folder shortcuts"), "folder_shortcuts" },

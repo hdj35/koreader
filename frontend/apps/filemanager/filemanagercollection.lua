@@ -8,6 +8,7 @@ local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
+local lfs = require("libs/libkoreader-lfs")
 local Menu = require("ui/widget/menu")
 local ReadCollection = require("readcollection")
 local SortWidget = require("ui/widget/sortwidget")
@@ -27,6 +28,8 @@ local FileManagerCollection = WidgetContainer:extend{
     space_checkmark = " \u{2713}",
     empty_prop = "\u{0000}" .. _("N/A"), -- sorted first
 }
+
+local KINDLE_BOOKSHELF_COLLECTION = "__kindle_bookshelf__"
 
 function FileManagerCollection:init()
     self.show_mark = G_reader_settings:nilOrTrue("collection_show_mark")
@@ -59,6 +62,9 @@ end
 -- collection
 
 function FileManagerCollection:getCollectionTitle(collection_name)
+    if collection_name == KINDLE_BOOKSHELF_COLLECTION then
+        return _("Bookshelf")
+    end
     return collection_name == ReadCollection.default_collection_name
         and self.default_collection_title -- favorites
          or collection_name
@@ -73,12 +79,36 @@ function FileManagerCollection:refreshFileManager()
     end
 end
 
+function FileManagerCollection.getKindleBookshelfRoot()
+    if os.getenv("EMULATE_READER_KINDLE") == "1" and not Device:isKindle() then
+        -- Keep the desktop emulator's sample library inside KOReader's own
+        -- data directory instead of crawling the host computer's Documents.
+        local root = require("datastorage"):getDataDir() .. "/documents"
+        if lfs.attributes(root, "mode") ~= "directory" then
+            lfs.mkdir(root)
+        end
+        return root
+    end
+
+    local root = Device.home_dir or filemanagerutil.getDefaultDir()
+    local documents_dir = root:gsub("/+$", "") .. "/documents"
+    if lfs.attributes(documents_dir, "mode") == "directory" then
+        return documents_dir
+    end
+    if Device:isKindle() then
+        lfs.mkdir(documents_dir)
+        return documents_dir
+    end
+    return root
+end
+
 function FileManagerCollection:onShowColl(collection_name)
     collection_name = collection_name or ReadCollection.default_collection_name
+    local is_kindle_bookshelf = collection_name == KINDLE_BOOKSHELF_COLLECTION
     local coll_settings = ReadCollection.coll_settings[collection_name]
     ReadCollection:updateCollectionFromFolder(collection_name, nil, true)
     -- This may be hijacked by CoverBrowser plugin and needs to be known as booklist_menu.
-    self.booklist_menu = BookList:new{
+    local booklist_options = {
         name = "collections",
         path = collection_name,
         title_bar_left_icon = "appbar.menu",
@@ -92,11 +122,6 @@ function FileManagerCollection:onShowColl(collection_name)
         onLeftButtonHold = function()
             self:toggleSelectMode()
         end,
-        onReturn = function()
-            self.from_collection_name = self:getCollectionTitle(collection_name)
-            self:onShowCollList()
-            self.booklist_menu.close_callback()
-        end,
         onMenuSelect = self.onMenuSelect,
         onMenuHold = self.onMenuHold,
         ui = self.ui,
@@ -106,8 +131,26 @@ function FileManagerCollection:onShowColl(collection_name)
             self:onShowCollectionsSearchDialog(search_string, collection_name)
         end,
     }
-    table.insert(self.booklist_menu.paths, true) -- enable onReturn button
+    if not is_kindle_bookshelf then
+        booklist_options.onReturn = function()
+            self.from_collection_name = self:getCollectionTitle(collection_name)
+            self:onShowCollList()
+            self.booklist_menu.close_callback()
+        end
+    end
+    self.booklist_menu = BookList:new(booklist_options)
+    self.kindle_bookshelf = is_kindle_bookshelf
+    if not is_kindle_bookshelf then
+        table.insert(self.booklist_menu.paths, true) -- enable onReturn button
+    end
     self.booklist_menu.close_callback = function()
+        if is_kindle_bookshelf and not self.kindle_bookshelf_opening_document then
+            -- Keep Back/outside taps on the bookshelf instead of revealing the
+            -- ordinary FileManager underneath it.
+            self.booklist_menu = nil
+            self:onShowColl(collection_name)
+            return
+        end
         self:refreshFileManager()
         util.tableSetValue(coll_settings, self.match_table, "filter", "show")
         UIManager:close(self.booklist_menu)
@@ -120,6 +163,33 @@ function FileManagerCollection:onShowColl(collection_name)
     self:updateItemTable()
     UIManager:show(self.booklist_menu)
     return true
+end
+
+function FileManagerCollection:showKindleBookshelf()
+    local root = FileManagerCollection.getKindleBookshelfRoot()
+
+    if not ReadCollection.coll[KINDLE_BOOKSHELF_COLLECTION] then
+        ReadCollection:addCollection(KINDLE_BOOKSHELF_COLLECTION)
+    end
+    local settings = ReadCollection.coll_settings[KINDLE_BOOKSHELF_COLLECTION]
+    if self.kindle_bookshelf_root ~= root then
+        ReadCollection.coll[KINDLE_BOOKSHELF_COLLECTION] = {}
+        self.kindle_bookshelf_root = root
+        self.kindle_bookshelf_scanned = nil
+    end
+    settings.folders = {
+        [root] = { subfolders = true, scan_on_show = not self.kindle_bookshelf_scanned },
+    }
+    settings.collate = "title"
+
+    self.kindle_bookshelf_opening_document = nil
+    if self.ui.coverbrowser then
+        self.ui.coverbrowser.setupWidgetDisplayMode("collections", "mosaic_image")
+    end
+    local shown = self:onShowColl(KINDLE_BOOKSHELF_COLLECTION)
+    self.kindle_bookshelf_scanned = true
+    settings.folders[root].scan_on_show = false
+    return shown
 end
 
 function FileManagerCollection:updateItemTable(item_table, focused_file)
@@ -226,6 +296,9 @@ function FileManagerCollection:onMenuSelect(item)
             filemanagerutil.showSearchResultsOpenFileDialog(self.ui, item.text, item.file,
                 search_str, found_pos, self.close_callback)
         else -- usual collection
+            if self.path == KINDLE_BOOKSHELF_COLLECTION then
+                self._manager.kindle_bookshelf_opening_document = true
+            end
             filemanagerutil.openFile(self.ui, item.file, self.close_callback)
         end
     end
@@ -288,24 +361,26 @@ function FileManagerCollection:onMenuHold(item)
             filemanagerutil.genExecuteScriptButton(file, close_dialog_menu_callback)
         })
     end
-    table.insert(buttons, {
-        {
-            text = _("Delete"),
-            enabled = not is_currently_opened,
-            callback = function()
-                local FileManager = require("apps/filemanager/filemanager")
-                FileManager:showDeleteFileDialog(file, close_dialog_update_callback)
-            end,
-        },
-        {
-            text = _("Remove from collection"),
-            callback = function()
-                self._manager.updated_collections[self.path] = true
-                ReadCollection:removeItem(file, self.path, true)
-                close_dialog_update_callback()
-            end,
-        },
-    })
+    if self.path ~= KINDLE_BOOKSHELF_COLLECTION then
+        table.insert(buttons, {
+            {
+                text = _("Delete"),
+                enabled = not is_currently_opened,
+                callback = function()
+                    local FileManager = require("apps/filemanager/filemanager")
+                    FileManager:showDeleteFileDialog(file, close_dialog_update_callback)
+                end,
+            },
+            {
+                text = _("Remove from collection"),
+                callback = function()
+                    self._manager.updated_collections[self.path] = true
+                    ReadCollection:removeItem(file, self.path, true)
+                    close_dialog_update_callback()
+                end,
+            },
+        })
+    end
     if been_opened then
         local annotations = doc_settings_or_file:readSetting("annotations")
         if annotations and #annotations > 0 then
@@ -315,10 +390,16 @@ function FileManagerCollection:onMenuHold(item)
             })
         end
     end
-    table.insert(buttons, {
-        filemanagerutil.genShowFolderButton(file, close_dialog_menu_callback),
-        filemanagerutil.genBookInformationButton(doc_settings_or_file, book_props, close_dialog_callback),
-    })
+    if self.path ~= KINDLE_BOOKSHELF_COLLECTION then
+        table.insert(buttons, {
+            filemanagerutil.genShowFolderButton(file, close_dialog_menu_callback),
+            filemanagerutil.genBookInformationButton(doc_settings_or_file, book_props, close_dialog_callback),
+        })
+    else
+        table.insert(buttons, {
+            filemanagerutil.genBookInformationButton(doc_settings_or_file, book_props, close_dialog_callback),
+        })
+    end
     table.insert(buttons, {
         filemanagerutil.genBookCoverButton(file, book_props, close_dialog_callback),
         filemanagerutil.genBookDescriptionButton(file, book_props, close_dialog_callback),
@@ -505,6 +586,7 @@ end
 
 function FileManagerCollection:showCollDialog()
     local collection_name = self.booklist_menu.path
+    local is_kindle_bookshelf = collection_name == KINDLE_BOOKSHELF_COLLECTION
     local coll_not_empty = #self.booklist_menu.item_table > 0
     local coll_dialog
     local function genFilterByStatusButton(button_status)
@@ -641,6 +723,26 @@ function FileManagerCollection:showCollDialog()
             end,
         }},
     }
+    if is_kindle_bookshelf then
+        -- The bookshelf indexes all documents automatically; it has no folder
+        -- picker or collection navigation entry.
+        table.remove(buttons, 1) -- Collections
+        table.remove(buttons, 1) -- separator
+        table.remove(buttons)
+        table.remove(buttons)
+        table.remove(buttons)
+        table.insert(buttons, 1, {{
+            text = _("Refresh bookshelf"),
+            callback = function()
+                UIManager:close(coll_dialog)
+                self.kindle_bookshelf_opening_document = true
+                self.booklist_menu.close_callback()
+                self.kindle_bookshelf_opening_document = nil
+                self.kindle_bookshelf_root = nil
+                self:showKindleBookshelf()
+            end,
+        }})
+    end
     if self.ui.document then
         local file = self.ui.document.file
         local is_in_collection = ReadCollection:isFileInCollection(file, collection_name)
