@@ -538,6 +538,11 @@ function ReaderFooter:init()
     if self.kindle_footer_enabled then
         -- Keep the Kindle reader footer text, but hide its progress bar.
         self.settings.disable_progress_bar = true
+        -- Start the footer row at the left edge; its dynamic gap pushes the
+        -- percentage to the right edge.
+        self.settings.align = "left"
+        self.settings.dynamic_filler = false
+        self.settings.dynamic_filler2 = false
         -- Footer typography stays independent from the book's reading font.
         self.settings.text_font_size = 13
         self.settings.text_font_bold = true
@@ -773,6 +778,9 @@ local option_help_text = {
 function ReaderFooter:updateFooterContainer()
     if self.kindle_footer_enabled then
         self.settings.disable_progress_bar = true
+        self.settings.align = "left"
+        self.settings.dynamic_filler = false
+        self.settings.dynamic_filler2 = false
     end
     local margin_span = HorizontalSpan:new{ width = self.horizontal_margin }
     self.vertical_frame = VerticalGroup:new{}
