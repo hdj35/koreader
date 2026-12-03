@@ -46,4 +46,31 @@ describe("FileManagerCollection module", function()
             assert.are.same({}, matchingFiles(genColl({ series = "Saga" })))
         end)
     end)
+
+    describe("Kindle bookshelf search", function()
+        it("matches title and author from a cached search index", function()
+            local book_info_calls = 0
+            local coll = setmetatable({
+                booklist_menu = { path = "__kindle_bookshelf__" },
+                kindle_bookshelf_search_query = "ada lovelace",
+                kindle_bookshelf_search_index = {},
+                ui = {
+                    coverbrowser = {
+                        getBookInfo = function(_, file)
+                            book_info_calls = book_info_calls + 1
+                            assert.are.equal("a.epub", file)
+                            return { title = "Analytical Engine", authors = "Ada Lovelace" }
+                        end,
+                    },
+                },
+            }, { __index = FileManagerCollection })
+
+            assert.is_true(coll:isItemMatch({ file = "a.epub", text = "notes.epub" }))
+            assert.are.equal(1, book_info_calls)
+
+            coll.kindle_bookshelf_search_query = "missing author"
+            assert.is_false(coll:isItemMatch({ file = "a.epub", text = "notes.epub" }))
+            assert.are.equal(1, book_info_calls)
+        end)
+    end)
 end)

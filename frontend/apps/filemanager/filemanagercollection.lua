@@ -178,7 +178,9 @@ function FileManagerCollection:showKindleBookshelf()
         ReadCollection.coll[KINDLE_BOOKSHELF_COLLECTION] = {}
         self.kindle_bookshelf_root = root
         self.kindle_bookshelf_scanned = nil
+        self.kindle_bookshelf_search_index = {}
     end
+    self.kindle_bookshelf_search_index = self.kindle_bookshelf_search_index or {}
     settings.folders = {
         [root] = { subfolders = true, scan_on_show = not self.kindle_bookshelf_scanned },
     }
@@ -217,6 +219,9 @@ function FileManagerCollection:updateItemTable(item_table, focused_file)
         end
     end
     local title, subtitle = self:getBookListTitle(item_table)
+    if self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION then
+        self.booklist_menu.bookshelf_last_applied_search_query = self.kindle_bookshelf_search_query
+    end
     self.booklist_menu:switchItemTable(title, item_table, -1, focused_file and { file = focused_file }, subtitle)
 end
 
@@ -237,12 +242,25 @@ function FileManagerCollection:isItemMatch(item)
             end
         end
     end
-    if self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION and self.kindle_bookshelf_search_query then
+    if self.booklist_menu and self.booklist_menu.path == KINDLE_BOOKSHELF_COLLECTION
+            and self.kindle_bookshelf_search_query then
         local query = self.kindle_bookshelf_search_query
-        local bookinfo = self.ui.coverbrowser and self.ui.coverbrowser:getBookInfo(item.file)
-        if util.stringSearch(item.text, query, false) == 0
-            and not (bookinfo and bookinfo.title and util.stringSearch(bookinfo.title, query, false) ~= 0)
-            and not (bookinfo and bookinfo.authors and util.stringSearch(bookinfo.authors, query, false) ~= 0) then
+        local search_text = self.kindle_bookshelf_search_index[item.file]
+        if not search_text then
+            local bookinfo = self.ui.coverbrowser and self.ui.coverbrowser:getBookInfo(item.file)
+            local search_parts = { item.text }
+            if bookinfo and bookinfo.title then
+                table.insert(search_parts, bookinfo.title)
+            end
+            if bookinfo and bookinfo.authors then
+                table.insert(search_parts, bookinfo.authors)
+            end
+            search_text = table.concat(search_parts, "\n")
+            if bookinfo then
+                self.kindle_bookshelf_search_index[item.file] = search_text
+            end
+        end
+        if util.stringSearch(search_text, query, false) == 0 then
             return false
         end
     end

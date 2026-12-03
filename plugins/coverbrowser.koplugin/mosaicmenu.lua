@@ -24,6 +24,7 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local UnderlineContainer = require("ui/widget/container/underlinecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local T = require("ffi/util").template
 local logger = require("logger")
 local _ = require("gettext")
 local Screen = Device.screen
@@ -954,6 +955,43 @@ function MosaicMenu:_updateItemsBuildUI()
             local search_content_width = search_width - 2 * border_size
             local search_content_height = search_height - 2 * border_size
             local search_input
+            local clear_button
+            local function getSearchQuery()
+                return search_input and search_input:getText()
+                    or self._manager.kindle_bookshelf_search_query or ""
+            end
+            local function applySearchUpdate()
+                if self.bookshelf_search_filter_action then
+                    UIManager:unschedule(self.bookshelf_search_filter_action)
+                    self.bookshelf_search_filter_action = nil
+                end
+                if self._manager.booklist_menu ~= self or not self._manager.kindle_bookshelf then
+                    return
+                end
+                local query = getSearchQuery()
+                local normalized_query = query ~= "" and query or nil
+                self._manager.kindle_bookshelf_search_query = normalized_query
+                if self.bookshelf_last_applied_search_query == normalized_query then
+                    return
+                end
+                self.bookshelf_last_applied_search_query = normalized_query
+                self._manager:updateItemTable()
+            end
+            local function scheduleSearchUpdate(query)
+                if query == "" then
+                    applySearchUpdate()
+                    return
+                end
+                if self.bookshelf_search_filter_action then
+                    UIManager:unschedule(self.bookshelf_search_filter_action)
+                end
+                local action = function()
+                    self.bookshelf_search_filter_action = nil
+                    applySearchUpdate()
+                end
+                self.bookshelf_search_filter_action = action
+                UIManager:scheduleIn(0.25, action)
+            end
             search_input = InputText:new{
                 text = self._manager.kindle_bookshelf_search_query or "",
                 hint = _("Search"),
@@ -964,21 +1002,42 @@ function MosaicMenu:_updateItemsBuildUI()
                 margin = 0,
                 bordersize = 0,
                 face = Font:getFace("smallinfofont"),
+                focused = not Device:isTouchDevice(),
+                enter_callback = function()
+                    applySearchUpdate()
+                    search_input:onCloseKeyboard()
+                end,
                 edit_callback = function(edited)
-                    if not edited then return end
-                    local query = search_input:getText()
+                    local query = getSearchQuery()
                     self._manager.kindle_bookshelf_search_query = query ~= "" and query or nil
-                    self._manager:updateItemTable()
+                    if clear_button then
+                        clear_button:showHide(query ~= "")
+                    end
+                    if edited then
+                        scheduleSearchUpdate(query)
+                    end
                 end,
                 show_parent = self.show_parent,
             }
+            if search_input.onTapTextBox then
+                local on_tap_input = search_input.onTapTextBox
+                search_input.onTapTextBox = function(input, ...)
+                    local was_focused = input.focused
+                    local handled = on_tap_input(input, ...)
+                    if not was_focused then
+                        input:focus()
+                    end
+                    return handled
+                end
+            end
             self.bookshelf_search_input = search_input
+            self.bookshelf_last_applied_search_query = self._manager.kindle_bookshelf_search_query
             self.onCloseDialog = self.onCloseDialog or function(menu)
                 if menu.bookshelf_search_input then
                     menu.bookshelf_search_input:onCloseKeyboard()
                 end
             end
-            local clear_button = Button:new{
+            clear_button = Button:new{
                 icon = "close",
                 icon_width = Screen:scaleBySize(22),
                 icon_height = Screen:scaleBySize(22),
@@ -994,6 +1053,7 @@ function MosaicMenu:_updateItemsBuildUI()
                 end,
                 show_parent = self.show_parent,
             }
+            clear_button:showHide(search_input:getText() ~= "")
             local search_bar = FrameContainer:new{
                 width = search_width,
                 height = search_height,
@@ -1048,6 +1108,23 @@ function MosaicMenu:_updateItemsBuildUI()
         self.bookshelf_scroll_container._is_scrollable = nil
         self.bookshelf_scroll_container._scroll_offset_y = 0
         self.content_group:resetLayout()
+    end
+    if self.kindle_bookshelf and #self.item_table == 0 then
+        local query = self._manager.kindle_bookshelf_search_query
+        local message = query and T(_("No results for '%1'."), query) or _("No books were found.")
+        table.insert(self.item_group, CenterContainer:new{
+            dimen = Geom:new{
+                w = self.inner_dimen.w,
+                h = self.bookshelf_scroll_container.dimen.h,
+            },
+            TextBoxWidget:new{
+                text = message,
+                face = Font:getFace("smallinfofont"),
+                width = self.inner_dimen.w - 2 * Screen:scaleBySize(32),
+                alignment = "center",
+            },
+        })
+        return select_number
     end
     for idx = 1, self.perpage do
         local index = idx_offset + idx

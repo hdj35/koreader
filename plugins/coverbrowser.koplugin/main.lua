@@ -769,6 +769,21 @@ function CoverBrowser.getUpdateItemTableFunc(display_mode)
             local CoverMenu = require("covermenu")
             booklist_menu.updateItems = CoverMenu.updateItems
             booklist_menu.onCloseWidget = CoverMenu.onCloseWidget
+            if booklist_menu.kindle_bookshelf then
+                local on_close_widget = booklist_menu.onCloseWidget
+                booklist_menu.onCloseWidget = function(menu, ...)
+                    if menu.bookshelf_search_filter_action then
+                        UIManager:unschedule(menu.bookshelf_search_filter_action)
+                        menu.bookshelf_search_filter_action = nil
+                    end
+                    if menu.bookshelf_search_input then
+                        menu.bookshelf_search_input:onCloseKeyboard()
+                        menu.bookshelf_search_input:onCloseWidget()
+                        menu.bookshelf_search_input = nil
+                    end
+                    return on_close_widget(menu, ...)
+                end
+            end
 
             CoverBrowser.initGrid(booklist_menu, display_mode)
             if booklist_menu.display_mode_type == "mosaic" then
