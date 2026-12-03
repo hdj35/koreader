@@ -1003,10 +1003,6 @@ function MosaicMenu:_updateItemsBuildUI()
                 bordersize = 0,
                 face = Font:getFace("smallinfofont"),
                 focused = not Device:isTouchDevice(),
-                enter_callback = function()
-                    applySearchUpdate()
-                    search_input:onCloseKeyboard()
-                end,
                 edit_callback = function(edited)
                     local query = getSearchQuery()
                     self._manager.kindle_bookshelf_search_query = query ~= "" and query or nil
