@@ -952,6 +952,7 @@ function MosaicMenu:_updateItemsBuildUI()
             local search_width = self.inner_dimen.w - 2 * Screen:scaleBySize(28)
             local border_size = Size.border.window -- Match toast frame border thickness.
             local search_clear_width = Screen:scaleBySize(42)
+            local search_clear_trailing_inset = Screen:scaleBySize(8)
             local search_padding = Screen:scaleBySize(16)
             local search_content_width = search_width - 2 * border_size
             local search_content_height = search_height - 2 * border_size
@@ -997,7 +998,7 @@ function MosaicMenu:_updateItemsBuildUI()
                 text = self._manager.kindle_bookshelf_search_query or "",
                 hint = _("Search"),
                 parent = self,
-                width = search_content_width - search_clear_width - 2 * search_padding,
+                width = search_content_width - search_clear_width - search_clear_trailing_inset - 2 * search_padding,
                 height = search_content_height - 2 * search_padding,
                 padding = search_padding,
                 margin = 0,
@@ -1059,7 +1060,12 @@ function MosaicMenu:_updateItemsBuildUI()
                 margin = 0,
                 padding = 0,
                 background = Blitbuffer.COLOR_WHITE,
-                HorizontalGroup:new{ align = "center", search_input, clear_button },
+                HorizontalGroup:new{
+                    align = "center",
+                    search_input,
+                    clear_button,
+                    HorizontalSpan:new{ width = search_clear_trailing_inset },
+                },
             }
             bookshelf_header = VerticalGroup:new{
                 align = "center",
