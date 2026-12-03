@@ -1373,7 +1373,18 @@ function ReaderView:getTapZones()
     local DTAP_ZONE_FORWARD = G_defaults:readSetting("DTAP_ZONE_FORWARD")
     local DTAP_ZONE_BACKWARD = G_defaults:readSetting("DTAP_ZONE_BACKWARD")
     local tap_zones_type = G_reader_settings:readSetting("page_turns_tap_zones", "default")
-    if tap_zones_type == "default" then
+    local kindle_device = Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1"
+    if kindle_device and G_defaults:readSetting("DKINDLE_READER_INTERACTION") and tap_zones_type == "default" then
+        -- Reserve the middle third for the reader menu, like the native Kindle UI.
+        forward_zone = {
+            ratio_x = 2/3, ratio_y = 0,
+            ratio_w = 1/3, ratio_h = 1,
+        }
+        backward_zone = {
+            ratio_x = 0, ratio_y = 0,
+            ratio_w = 1/3, ratio_h = 1,
+        }
+    elseif tap_zones_type == "default" then
         forward_zone = {
             ratio_x = DTAP_ZONE_FORWARD.x, ratio_y = DTAP_ZONE_FORWARD.y,
             ratio_w = DTAP_ZONE_FORWARD.w, ratio_h = DTAP_ZONE_FORWARD.h,

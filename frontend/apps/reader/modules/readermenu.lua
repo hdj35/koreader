@@ -92,7 +92,22 @@ function ReaderMenu:initGesListener()
 
     local DTAP_ZONE_MENU = G_defaults:readSetting("DTAP_ZONE_MENU")
     local DTAP_ZONE_MENU_EXT = G_defaults:readSetting("DTAP_ZONE_MENU_EXT")
-    self.ui:registerTouchZones({
+    local reader_menu_zones = {
+        {
+            id = "readermenu_center_tap",
+            ges = "tap",
+            screen_zone = {
+                ratio_x = G_defaults:readSetting("DTAP_ZONE_READER_MENU").x,
+                ratio_y = G_defaults:readSetting("DTAP_ZONE_READER_MENU").y,
+                ratio_w = G_defaults:readSetting("DTAP_ZONE_READER_MENU").w,
+                ratio_h = G_defaults:readSetting("DTAP_ZONE_READER_MENU").h,
+            },
+            overrides = {
+                "tap_forward",
+                "tap_backward",
+            },
+            handler = function(ges) return self:onTapShowMenu(ges) end,
+        },
         {
             id = "readermenu_tap",
             ges = "tap",
@@ -168,7 +183,12 @@ function ReaderMenu:initGesListener()
             },
             handler = function(ges) return self:onSwipeShowMenu(ges) end,
         },
-    })
+    }
+    local kindle_device = Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1"
+    if not (kindle_device and G_defaults:readSetting("DKINDLE_READER_INTERACTION")) then
+        table.remove(reader_menu_zones, 1)
+    end
+    self.ui:registerTouchZones(reader_menu_zones)
 end
 
 ReaderMenu.onReaderReady = ReaderMenu.initGesListener

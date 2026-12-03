@@ -56,6 +56,9 @@ DELAY_CLEAR_HIGHLIGHT_S = 0.5,
 -- y: y coordinate of top left corner in proportion to screen height
 -- w: tap zone width in proportion to screen width
 -- h: tap zone height in proportion to screen height
+-- Use Kindle-like left / center / right tap behavior in the reader.
+DKINDLE_READER_INTERACTION = true,
+DTAP_ZONE_READER_MENU = {x = 1/3, y = 1/8, w = 1/3, h = 3/4},
 DTAP_ZONE_MENU = {x = 0, y = 0, w = 1, h = 1/8},
 DTAP_ZONE_MENU_EXT = {x = 1/4, y = 0, w = 2/4, h = 1/5}, -- taller, narrower extension
 DTAP_ZONE_CONFIG = {x = 0, y = 7/8, w = 1, h = 1/8},

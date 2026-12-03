@@ -1,14 +1,14 @@
 -- we can read Lua syntax here!
 local Device = require("device")
 
-return {
+local defaults = {
     gesture_fm = {
         tap_top_left_corner = nil,
         tap_top_right_corner = nil,
         tap_right_bottom_corner = nil,
         tap_left_bottom_corner = Device:hasFrontlight() and {toggle_frontlight = true,} or nil,
         hold_top_left_corner = nil,
-        hold_top_right_corner = {refresh_content = true,},
+        hold_top_right_corner = nil,
         hold_bottom_left_corner = nil,
         hold_bottom_right_corner = nil,
         one_finger_swipe_left_edge_down = Device:hasFrontlight() and {decrease_frontlight = 0,} or nil,
@@ -75,7 +75,7 @@ return {
         tap_right_bottom_corner = nil,
         tap_left_bottom_corner = Device:hasFrontlight() and {toggle_frontlight = true,} or nil,
         hold_top_left_corner = nil,
-        hold_top_right_corner = nil,
+        hold_top_right_corner = {refresh_content = true,},
         hold_bottom_left_corner = nil,
         hold_bottom_right_corner = nil,
         one_finger_swipe_left_edge_down = Device:hasFrontlight() and {decrease_frontlight = 0,} or nil,
@@ -138,3 +138,15 @@ return {
     },
     custom_multiswipes = {},
 }
+
+local kindle_device = Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1"
+if kindle_device and G_defaults:readSetting("DKINDLE_READER_INTERACTION") then
+    -- Keep Kindle reader navigation to page taps/swipes, long-press selection,
+    -- and the center-tap menu. The gesture manager remains available for
+    -- users who want to add shortcuts back.
+    defaults.gesture_reader = {
+        multiswipe = {}, -- otherwise registerGesture() won't pick up on multiswipes
+    }
+end
+
+return defaults

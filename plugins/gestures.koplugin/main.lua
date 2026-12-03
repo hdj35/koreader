@@ -251,6 +251,27 @@ function Gestures:loadSettings()
     self.gestures = self.data[self.ges_mode]
     self.custom_multiswipes = self.data["custom_multiswipes"]
 
+    -- Switch existing Kindle installs to the simpler reader defaults once,
+    -- while keeping the previous profile available if the mode is disabled.
+    local kindle_device = Device:isKindle() or os.getenv("EMULATE_READER_KINDLE") == "1"
+    local use_kindle_interaction = kindle_device
+        and G_defaults:readSetting("DKINDLE_READER_INTERACTION")
+    if use_kindle_interaction then
+        if self.ges_mode == "gesture_reader" and not self.data.kindle_reader_interaction_applied then
+            self.data.kindle_reader_interaction_saved = util.tableDeepCopy(self.gestures or {})
+            self.data.gesture_reader = util.tableDeepCopy(self.defaults)
+            self.gestures = self.data.gesture_reader
+            self.data.kindle_reader_interaction_applied = true
+            self.updated = true
+        end
+    elseif self.data.kindle_reader_interaction_applied then
+        self.data.gesture_reader = self.data.kindle_reader_interaction_saved or {}
+        self.gestures = self.data.gesture_reader
+        self.data.kindle_reader_interaction_saved = nil
+        self.data.kindle_reader_interaction_applied = nil
+        self.updated = true
+    end
+
     if Gestures.rtl_applied[self.ges_mode] then return end
     Gestures.rtl_applied[self.ges_mode] = true
     -- Some of these defaults need to be reversed in RTL mirrored UI,

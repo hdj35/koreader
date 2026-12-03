@@ -331,6 +331,7 @@ function ReaderHighlight:setupTouchZones()
                 "readerconfigmenu_tap",
                 "readermenu_ext_tap",
                 "readermenu_tap",
+                "readermenu_center_tap",
                 "tap_forward",
                 "tap_backward",
             },
