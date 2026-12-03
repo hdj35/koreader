@@ -22,6 +22,7 @@ local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local UnderlineContainer = require("ui/widget/container/underlinecontainer")
+local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local T = require("ffi/util").template
@@ -949,7 +950,7 @@ function MosaicMenu:_updateItemsBuildUI()
             local chevron_height = Screen:scaleBySize(18)
             local search_height = Screen:scaleBySize(61)
             local search_width = self.inner_dimen.w - 2 * Screen:scaleBySize(28)
-            local border_size = Size.border.thin
+            local border_size = Size.border.window -- Match toast frame border thickness.
             local search_clear_width = Screen:scaleBySize(42)
             local search_padding = Screen:scaleBySize(16)
             local search_content_width = search_width - 2 * border_size
