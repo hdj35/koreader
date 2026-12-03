@@ -538,11 +538,11 @@ function ReaderFooter:init()
     if self.kindle_footer_enabled then
         -- Keep the Kindle reader footer text, but hide its progress bar.
         self.settings.disable_progress_bar = true
-        -- Start the footer row at the left edge; its dynamic gap pushes the
-        -- percentage to the right edge.
+        -- Keep the left and right footer items in separate aligned columns.
         self.settings.align = "left"
         self.settings.dynamic_filler = false
         self.settings.dynamic_filler2 = false
+        self.horizontal_margin = Screen:scaleBySize(24)
         -- Footer typography stays independent from the book's reading font.
         self.settings.text_font_size = 13
         self.settings.text_font_bold = true
@@ -598,6 +598,14 @@ function ReaderFooter:init()
         face = self.footer_text_face,
         bold = self.settings.text_font_bold,
     }
+    if self.kindle_footer_enabled then
+        self.kindle_footer_right_text = TextWidget:new{
+            text = "",
+            face = self.footer_text_face,
+            bold = self.settings.text_font_bold,
+        }
+        self.kindle_footer_gap = HorizontalSpan:new{ width = 0 }
+    end
     -- all width related values will be initialized in self:resetLayout()
     self.text_width = 0
     self.footer_text.height = 0
@@ -781,6 +789,7 @@ function ReaderFooter:updateFooterContainer()
         self.settings.align = "left"
         self.settings.dynamic_filler = false
         self.settings.dynamic_filler2 = false
+        self.horizontal_margin = Screen:scaleBySize(24)
     end
     local margin_span = HorizontalSpan:new{ width = self.horizontal_margin }
     self.vertical_frame = VerticalGroup:new{}
@@ -795,38 +804,54 @@ function ReaderFooter:updateFooterContainer()
         table.insert(self.vertical_frame, self.separator_line)
         table.insert(self.vertical_frame, vertical_span)
     end
-    if self.settings.progress_bar_position ~= "alongside" and not self.settings.disable_progress_bar then
+    if self.kindle_footer_enabled then
         self.horizontal_group = HorizontalGroup:new{
-            margin_span,
-            self.text_container,
-            margin_span,
+            HorizontalSpan:new{ width = self.horizontal_margin },
+            self.footer_text,
+            self.kindle_footer_gap,
+            self.kindle_footer_right_text,
+            HorizontalSpan:new{ width = self.horizontal_margin },
         }
-    else
-        self.horizontal_group = HorizontalGroup:new{
-            margin_span,
-            self.progress_bar,
-            self.text_container,
-            margin_span,
-        }
-    end
-
-    -- always center footer text with dynamic filler
-    local no_dynamic_filler = not (self.settings.dynamic_filler or self.settings.dynamic_filler2)
-    if no_dynamic_filler and self.settings.align == "left" then
+        self.horizontal_group.allow_mirroring = false
         self.footer_container = LeftContainer:new{
             dimen = Geom:new{ w = 0, h = self.height },
-            self.horizontal_group
+            self.horizontal_group,
         }
-    elseif no_dynamic_filler and self.settings.align == "right" then
-        self.footer_container = RightContainer:new{
-            dimen = Geom:new{ w = 0, h = self.height },
-            self.horizontal_group
-        }
+        self.footer_container.allow_mirroring = false
     else
-        self.footer_container = CenterContainer:new{
-            dimen = Geom:new{ w = 0, h = self.height },
-            self.horizontal_group
-        }
+        if self.settings.progress_bar_position ~= "alongside" and not self.settings.disable_progress_bar then
+            self.horizontal_group = HorizontalGroup:new{
+                margin_span,
+                self.text_container,
+                margin_span,
+            }
+        else
+            self.horizontal_group = HorizontalGroup:new{
+                margin_span,
+                self.progress_bar,
+                self.text_container,
+                margin_span,
+            }
+        end
+
+        -- always center footer text with dynamic filler
+        local no_dynamic_filler = not (self.settings.dynamic_filler or self.settings.dynamic_filler2)
+        if no_dynamic_filler and self.settings.align == "left" then
+            self.footer_container = LeftContainer:new{
+                dimen = Geom:new{ w = 0, h = self.height },
+                self.horizontal_group
+            }
+        elseif no_dynamic_filler and self.settings.align == "right" then
+            self.footer_container = RightContainer:new{
+                dimen = Geom:new{ w = 0, h = self.height },
+                self.horizontal_group
+            }
+        else
+            self.footer_container = CenterContainer:new{
+                dimen = Geom:new{ w = 0, h = self.height },
+                self.horizontal_group
+            }
+        end
     end
 
     local vertical_span = VerticalSpan:new{width = Size.span.vertical_default}
@@ -1076,34 +1101,26 @@ function ReaderFooter:genKindleFooterText()
         self.kindle_footer_mode = mode
         G_reader_settings:saveSetting("kindle_reader_footer_mode", mode)
     end
-    if mode == "off" then return "" end
+    if mode == "off" then
+        self.kindle_footer_left = ""
+        self.kindle_footer_right = ""
+        return ""
+    end
 
-    local left_generator
+    local left_text
     if mode == "chapter_time" then
-        left_generator = function(footer)
-            local remaining = footer:getKindleTimeRemaining("chapter")
-            return remaining and ("本章还剩：" .. remaining) or ""
-        end
+        local remaining = self:getKindleTimeRemaining("chapter")
+        left_text = remaining and ("本章还剩：" .. remaining) or ""
     elseif mode == "book_time" then
-        left_generator = function(footer)
-            local remaining = footer:getKindleTimeRemaining("book")
-            return remaining and ("全书还剩：" .. remaining) or ""
-        end
+        local remaining = self:getKindleTimeRemaining("book")
+        left_text = remaining and ("全书还剩：" .. remaining) or ""
     else -- position
-        left_generator = function(footer)
-            return ("位置 #%d"):format(footer.pageno or 1)
-        end
+        left_text = ("位置 #%d"):format(self.pageno or 1)
     end
 
-    local percentage_generator = function(footer)
-        return ("%.0f%%"):format((footer.percent_finished or 0) * 100)
-    end
-    self.footerTextGenerators = {
-        left_generator,
-        footerTextGeneratorMap.dynamic_filler,
-        percentage_generator,
-    }
-    return self:genAllFooterText()
+    self.kindle_footer_left = left_text
+    self.kindle_footer_right = ("%.0f%%"):format((self.percent_finished or 0) * 100)
+    return left_text
 end
 
 function ReaderFooter:updateFooterTextGenerator()
@@ -2416,6 +2433,14 @@ function ReaderFooter:updateFooterFont()
         bold = self.settings.text_font_bold,
     }
     self.text_container[1] = self.footer_text
+    if self.kindle_footer_right_text then
+        self.kindle_footer_right_text:free()
+        self.kindle_footer_right_text = TextWidget:new{
+            text = self.kindle_footer_right or "",
+            face = self.footer_text_face,
+            bold = self.settings.text_font_bold,
+        }
+    end
 end
 
 -- updateFooterText will start as a noop. After onReaderReady event is
@@ -2431,57 +2456,72 @@ function ReaderFooter:_updateFooterText(force_repaint, full_repaint)
     end
 
     local text = self:genFooterText() or ""
-    self.footer_text:setText(text)
-
-    if self.settings.disable_progress_bar then
-        if (self.has_no_mode and not self.kindle_footer_enabled) or text == "" then
-            self.text_width = 0
-            self.footer_text.height = 0
-        else
-            -- No progress bar, we're only constrained to fit inside self.footer_container
-            self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - 2 * self.horizontal_margin))
-            self.text_width = self.footer_text:getSize().w
-            self.footer_text.height = self.footer_text:getSize().h
-        end
+    if self.kindle_footer_enabled then
+        self.footer_text:setText(self.kindle_footer_left or "")
+        self.kindle_footer_right_text:setText(self.kindle_footer_right or "")
+        local available_width = math.max(0, self._saved_screen_width - 2 * self.horizontal_margin)
+        self.footer_text:setMaxWidth(math.floor(available_width * 0.7))
+        self.kindle_footer_right_text:setMaxWidth(math.floor(available_width * 0.2))
+        local left_size = self.footer_text:getSize()
+        local right_size = self.kindle_footer_right_text:getSize()
+        self.kindle_footer_gap.width = math.max(0, available_width - left_size.w - right_size.w)
+        self.text_width = available_width
+        self.footer_text.height = left_size.h
         self.progress_bar.height = 0
         self.progress_bar.width = 0
-    elseif self.settings.progress_bar_position ~= "alongside" then
-        local margins_width = 2 * Screen:scaleBySize(self.settings.progress_margin_width)
-        if self.has_no_mode or text == "" then
-            self.text_width = 0
-            self.footer_text.height = 0
-        else
-            -- With a progress bar above or below us, we want to align ourselves to the bar's margins... iff text is centered.
-            if self.settings.align == "center" then
-                self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - margins_width))
-            else
-                -- Otherwise, we have to constrain ourselves to the container, or weird shit happens.
-                self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - 2 * self.horizontal_margin))
-            end
-            self.text_width = self.footer_text:getSize().w
-            self.footer_text.height = self.footer_text:getSize().h
-        end
-        self.progress_bar.width = math.floor(self._saved_screen_width - margins_width)
     else
-        local margins_width = 2 * Screen:scaleBySize(self.settings.progress_margin_width)
-        if self.has_no_mode or text == "" then
-            self.text_width = 0
-            self.footer_text.height = 0
-        else
-            if self.settings.progress_bar_lock_width then -- Alongside text items, with fixed width setting.
-                local bar_width = (1/100 * self.settings.progress_bar_min_width_pct * self._saved_screen_width)
-                self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - bar_width))
-                self.text_width = self._saved_screen_width - bar_width + self.horizontal_margin
+        self.footer_text:setText(text)
+
+        if self.settings.disable_progress_bar then
+            if self.has_no_mode or text == "" then
+                self.text_width = 0
+                self.footer_text.height = 0
             else
-                -- Alongside text items (progress bar uses remaining space).
-                local text_max_available_ratio = (100 - self.settings.progress_bar_min_width_pct) * (1/100)
-                self.footer_text:setMaxWidth(math.floor(text_max_available_ratio * self._saved_screen_width - margins_width - self.horizontal_margin))
-                -- Add some spacing between the text and the bar
-                self.text_width = self.footer_text:getSize().w + self.horizontal_margin
+                -- No progress bar, we're only constrained to fit inside self.footer_container
+                self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - 2 * self.horizontal_margin))
+                self.text_width = self.footer_text:getSize().w
+                self.footer_text.height = self.footer_text:getSize().h
             end
-            self.footer_text.height = self.footer_text:getSize().h
+            self.progress_bar.height = 0
+            self.progress_bar.width = 0
+        elseif self.settings.progress_bar_position ~= "alongside" then
+            local margins_width = 2 * Screen:scaleBySize(self.settings.progress_margin_width)
+            if self.has_no_mode or text == "" then
+                self.text_width = 0
+                self.footer_text.height = 0
+            else
+                -- With a progress bar above or below us, we want to align ourselves to the bar's margins... iff text is centered.
+                if self.settings.align == "center" then
+                    self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - margins_width))
+                else
+                    -- Otherwise, we have to constrain ourselves to the container, or weird shit happens.
+                    self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - 2 * self.horizontal_margin))
+                end
+                self.text_width = self.footer_text:getSize().w
+                self.footer_text.height = self.footer_text:getSize().h
+            end
+            self.progress_bar.width = math.floor(self._saved_screen_width - margins_width)
+        else
+            local margins_width = 2 * Screen:scaleBySize(self.settings.progress_margin_width)
+            if self.has_no_mode or text == "" then
+                self.text_width = 0
+                self.footer_text.height = 0
+            else
+                if self.settings.progress_bar_lock_width then -- Alongside text items, with fixed width setting.
+                    local bar_width = (1/100 * self.settings.progress_bar_min_width_pct * self._saved_screen_width)
+                    self.footer_text:setMaxWidth(math.floor(self._saved_screen_width - bar_width))
+                    self.text_width = self._saved_screen_width - bar_width + self.horizontal_margin
+                else
+                    -- Alongside text items (progress bar uses remaining space).
+                    local text_max_available_ratio = (100 - self.settings.progress_bar_min_width_pct) * (1/100)
+                    self.footer_text:setMaxWidth(math.floor(text_max_available_ratio * self._saved_screen_width - margins_width - self.horizontal_margin))
+                    -- Add some spacing between the text and the bar
+                    self.text_width = self.footer_text:getSize().w + self.horizontal_margin
+                end
+                self.footer_text.height = self.footer_text:getSize().h
+            end
+            self.progress_bar.width = math.floor(self._saved_screen_width - margins_width - self.text_width)
         end
-        self.progress_bar.width = math.floor(self._saved_screen_width - margins_width - self.text_width)
     end
 
     if self.separator_line then
